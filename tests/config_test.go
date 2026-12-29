@@ -224,3 +224,127 @@ func TestStoreImportAndPermissions(t *testing.T) {
 		t.Fatalf("expected direct default with wstunnel supported; got mode=%s supportsWS=%v", pPref.EffectiveMode(), pPref.SupportsWstunnel())
 	}
 }
+
+func TestLoadProfileFromEnv_DirectAndWstunnel(t *testing.T) {
+	priv := genTestKey(t)
+	pub := genTestKey(t)
+	psk := genTestKey(t)
+
+	if config.HasEnvConfig() {
+		t.Fatalf("expected HasEnvConfig() == false with clean environment")
+	}
+
+	t.Run("direct mode", func(t *testing.T) {
+		t.Setenv(config.EnvProfileName, "container-direct")
+		t.Setenv(config.EnvTransportMode, "direct")
+		t.Setenv(config.EnvPrivateKey, priv)
+		t.Setenv(config.EnvAddress, "10.100.1.20/32")
+		t.Setenv(config.EnvDNS, "10.100.0.1")
+		t.Setenv(config.EnvMTU, "1280")
+		t.Setenv(config.EnvPeerPublicKey, pub)
+		t.Setenv(config.EnvPresharedKey, psk)
+		t.Setenv(config.EnvPeerEndpoint, "vpn.exemplo.com:51820")
+		t.Setenv(config.EnvAllowedIPs, "10.100.0.0/16")
+		t.Setenv(config.EnvKeepalive, "25")
+
+		if !config.HasEnvConfig() {
+			t.Fatalf("expected HasEnvConfig() == true")
+		}
+
+		p, err := config.LoadProfileFromEnv()
+		if err != nil {
+			t.Fatalf("LoadProfileFromEnv failed: %v", err)
+		}
+		if p.Name != "container-direct" || p.EffectiveMode() != config.TransportDirect {
+			t.Fatalf("unexpected profile: name=%q mode=%s", p.Name, p.EffectiveMode())
+		}
+		if p.DirectEndpoint != "vpn.exemplo.com:51820" {
+			t.Fatalf("DirectEndpoint = %q, want vpn.exemplo.com:51820", p.DirectEndpoint)
+		}
+		wg, err := p.ParseWG()
+		if err != nil {
+			t.Fatalf("ParseWG failed: %v", err)
+		}
+		if wg.PrimaryIP() != "10.100.1.20" || wg.EffectiveMTU() != 1280 || wg.Peers[0].PersistentKeepalive != 25 {
+			t.Fatalf("unexpected WGConfig: ip=%s mtu=%d keepalive=%d", wg.PrimaryIP(), wg.EffectiveMTU(), wg.Peers[0].PersistentKeepalive)
+		}
+	})
+
+	t.Run("wstunnel mode", func(t *testing.T) {
+		t.Setenv(config.EnvTransportMode, "wstunnel")
+		t.Setenv(config.EnvPrivateKey, priv)
+		t.Setenv(config.EnvAddress, "10.100.1.21/32")
+		t.Setenv(config.EnvPeerPublicKey, pub)
+		t.Setenv(config.EnvAllowedIPs, "10.100.0.0/16")
+		t.Setenv(config.EnvWstunnelURL, "wss://vpn.exemplo.com")
+		t.Setenv(config.EnvWstunnelPathPrefix, "/linkon/")
+		t.Setenv(config.EnvWstunnelRemoteHost, "127.0.0.1")
+		t.Setenv(config.EnvWstunnelRemotePort, "51820")
+
+		p, err := config.LoadProfileFromEnv()
+		if err != nil {
+			t.Fatalf("LoadProfileFromEnv wstunnel failed: %v", err)
+		}
+		if p.Name != "env" || p.EffectiveMode() != config.TransportWstunnel {
+			t.Fatalf("unexpected wstunnel profile: name=%q mode=%s", p.Name, p.EffectiveMode())
+		}
+		if p.Wstunnel == nil || p.Wstunnel.ServerURL != "wss://vpn.exemplo.com" || p.Wstunnel.PathPrefix != "linkon" {
+			t.Fatalf("unexpected WstunnelConfig: %+v", p.Wstunnel)
+		}
+	})
+}
+
+func TestLoadProfileFromEnv_Errors(t *testing.T) {
+	priv := genTestKey(t)
+	pub := genTestKey(t)
+
+	t.Run("missing required fields", func(t *testing.T) {
+		if _, err := config.LoadProfileFromEnv(); err == nil {
+			t.Fatalf("expected error with empty env")
+		}
+	})
+
+	t.Run("invalid wstunnel url scheme", func(t *testing.T) {
+		t.Setenv(config.EnvTransportMode, "wstunnel")
+		t.Setenv(config.EnvPrivateKey, priv)
+		t.Setenv(config.EnvAddress, "10.100.1.21/32")
+		t.Setenv(config.EnvPeerPublicKey, pub)
+		t.Setenv(config.EnvAllowedIPs, "10.100.0.0/16")
+		t.Setenv(config.EnvWstunnelURL, "https://vpn.exemplo.com")
+
+		if _, err := config.LoadProfileFromEnv(); err == nil {
+			t.Fatalf("expected error for non-ws/wss URL")
+		}
+	})
+
+	t.Run("rejects newline injection", func(t *testing.T) {
+		t.Setenv(config.EnvTransportMode, "direct")
+		t.Setenv(config.EnvPrivateKey, priv)
+		t.Setenv(config.EnvAddress, "10.100.1.21/32\nPostUp = echo pwned")
+		t.Setenv(config.EnvPeerPublicKey, pub)
+		t.Setenv(config.EnvPeerEndpoint, "vpn.exemplo.com:51820")
+		t.Setenv(config.EnvAllowedIPs, "10.100.0.0/16")
+
+		if _, err := config.LoadProfileFromEnv(); err == nil {
+			t.Fatalf("expected error for newline in env value")
+		}
+	})
+
+	t.Run("error does not leak private key", func(t *testing.T) {
+		badPriv := "super-secret-invalid-private-key-value"
+		t.Setenv(config.EnvTransportMode, "direct")
+		t.Setenv(config.EnvPrivateKey, badPriv)
+		t.Setenv(config.EnvAddress, "10.100.1.21/32")
+		t.Setenv(config.EnvPeerPublicKey, pub)
+		t.Setenv(config.EnvPeerEndpoint, "vpn.exemplo.com:51820")
+		t.Setenv(config.EnvAllowedIPs, "10.100.0.0/16")
+
+		_, err := config.LoadProfileFromEnv()
+		if err == nil {
+			t.Fatalf("expected error for invalid private key")
+		}
+		if strings.Contains(err.Error(), badPriv) {
+			t.Fatalf("error leaked private key: %v", err)
+		}
+	})
+}

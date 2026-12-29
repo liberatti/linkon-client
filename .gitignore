@@ -2,3 +2,4 @@ dist/
 *.exe
 /linkon-client
 internal/platform/wintun/*.dll
+.env

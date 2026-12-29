@@ -66,7 +66,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "status":
-		if err := runStatus(store); err != nil {
+		if err := runStatus(store, os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
@@ -139,6 +139,7 @@ func runUI(store *config.Store, logger *slog.Logger, args []string) error {
 func runUp(store *config.Store, logger *slog.Logger, args []string) error {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	profileFlag := fs.String("profile", "", "Profile name or ID (default: active profile)")
+	fromEnv := fs.Bool("from-env", false, "Load tunnel configuration from LINKON_* environment variables")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -147,9 +148,14 @@ func runUp(store *config.Store, logger *slog.Logger, args []string) error {
 		profile *config.Profile
 		err     error
 	)
-	if *profileFlag != "" {
+	switch {
+	case *fromEnv:
+		profile, err = config.LoadProfileFromEnv()
+	case *profileFlag != "":
 		profile, err = store.GetProfile(*profileFlag)
-	} else {
+	case config.HasEnvConfig():
+		profile, err = config.LoadProfileFromEnv()
+	default:
 		profile, err = store.ActiveProfile()
 	}
 	if err != nil {
@@ -216,12 +222,24 @@ func runDown(store *config.Store) error {
 	return nil
 }
 
-func runStatus(store *config.Store) error {
+func runStatus(store *config.Store, args []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	check := fs.Bool("check", false, "Exit 0 only when the tunnel is connected (for container healthchecks)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
 	statusPath := filepath.Join(store.BaseDir(), "status.json")
 	data, err := os.ReadFile(statusPath)
 	if err == nil {
 		var st tunnel.Stats
 		if json.Unmarshal(data, &st) == nil && st.State != "" {
+			if *check {
+				if st.State == tunnel.StateConnected {
+					return nil
+				}
+				return fmt.Errorf("tunnel not connected (state=%s)", st.State)
+			}
 			fmt.Printf("State:      %s\n", st.State)
 			fmt.Printf("Profile:    %s\n", st.ProfileName)
 			fmt.Printf("Overlay IP: %s\n", st.OverlayIP)
@@ -233,6 +251,10 @@ func runStatus(store *config.Store) error {
 			}
 			return nil
 		}
+	}
+
+	if *check {
+		return errors.New("tunnel not connected (state=disconnected)")
 	}
 
 	fmt.Println("State:      disconnected")
@@ -314,9 +336,9 @@ Usage:
   linkon-client ui [--addr 127.0.0.1:47890]     Open local LinkOn Client window
   linkon-client import [flags] <file>           Import WireGuard .conf or LinkOn API .json
   linkon-client profiles                        List imported profiles
-  linkon-client up [--profile <name|id>]        Connect tunnel in foreground
-  linkon-client down                            Stop running CLI instance
-  linkon-client status                          Show tunnel status and traffic
+  linkon-client up [--profile <name|id>] [--from-env]  Connect tunnel in foreground
+  linkon-client down                                   Stop running CLI instance
+  linkon-client status [--check]                       Show tunnel status and traffic
   linkon-client version                         Show binary version
 `)
 }

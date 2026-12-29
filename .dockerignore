@@ -1,4 +1,5 @@
 dist/
 .git/
+.env
 *.exe
 /linkon-client

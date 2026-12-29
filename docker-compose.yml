@@ -1,15 +1,30 @@
 services:
-  builder:
+  linkon-client:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-local}
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
     environment:
-      VERSION: ${VERSION:-dev}
-      COMMIT: ${COMMIT:-local}
-      SKIP_TESTS: ${SKIP_TESTS:-0}
-    volumes:
-      - ./dist:/out
-      - go-build-cache:/root/.cache/go-build
-
-volumes:
-  go-build-cache:
+      LINKON_PROFILE_NAME: ${LINKON_PROFILE_NAME:-docker}
+      LINKON_TRANSPORT_MODE: ${LINKON_TRANSPORT_MODE:-direct}
+      LINKON_PRIVATE_KEY: ${LINKON_PRIVATE_KEY}
+      LINKON_ADDRESS: ${LINKON_ADDRESS}
+      LINKON_PEER_PUBLIC_KEY: ${LINKON_PEER_PUBLIC_KEY}
+      LINKON_PEER_ENDPOINT: ${LINKON_PEER_ENDPOINT:-}
+      LINKON_ALLOWED_IPS: ${LINKON_ALLOWED_IPS}
+      LINKON_PRESHARED_KEY: ${LINKON_PRESHARED_KEY:-}
+      LINKON_DNS: ${LINKON_DNS:-}
+      LINKON_MTU: ${LINKON_MTU:-}
+      LINKON_LISTEN_PORT: ${LINKON_LISTEN_PORT:-}
+      LINKON_KEEPALIVE: ${LINKON_KEEPALIVE:-25}
+      LINKON_WSTUNNEL_URL: ${LINKON_WSTUNNEL_URL:-}
+      LINKON_WSTUNNEL_PATH_PREFIX: ${LINKON_WSTUNNEL_PATH_PREFIX:-}
+      LINKON_WSTUNNEL_REMOTE_HOST: ${LINKON_WSTUNNEL_REMOTE_HOST:-127.0.0.1}
+      LINKON_WSTUNNEL_REMOTE_PORT: ${LINKON_WSTUNNEL_REMOTE_PORT:-51820}

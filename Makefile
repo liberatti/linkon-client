@@ -5,7 +5,7 @@ COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "none")
 LDFLAGS  := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 DIST_DIR := dist
 
-.PHONY: all build test vet clean fetch-wintun build-linux build-darwin build-windows
+.PHONY: all build test vet clean fetch-wintun build-linux build-darwin build-windows docker-build docker-release
 
 all: test build
 
@@ -47,6 +47,12 @@ build-windows: fetch-wintun
 	@mkdir -p $(DIST_DIR)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS) -H=windowsgui" -o $(DIST_DIR)/$(APP_NAME)-windows-amd64.exe $(PKG)
 	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags "$(LDFLAGS) -H=windowsgui" -o $(DIST_DIR)/$(APP_NAME)-windows-arm64.exe $(PKG)
+
+docker-build:
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t $(APP_NAME):$(VERSION) .
+
+docker-release:
+	VERSION=$(VERSION) COMMIT=$(COMMIT) docker compose -f docker-compose.release.yml run --rm --build builder
 
 clean:
 	rm -rf $(DIST_DIR)

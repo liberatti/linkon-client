@@ -1,0 +1,15 @@
+services:
+  builder:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.release
+    environment:
+      VERSION: ${VERSION:-dev}
+      COMMIT: ${COMMIT:-local}
+      SKIP_TESTS: ${SKIP_TESTS:-0}
+    volumes:
+      - ./dist:/out
+      - go-build-cache:/root/.cache/go-build
+
+volumes:
+  go-build-cache:

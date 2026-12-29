@@ -1,154 +1,109 @@
 # LinkOn Client (`linkon-client`)
 
-Aplicativo Desktop/Tray multiplataforma (**Linux**, **macOS** e **Windows**) em **Go** para conectar a servidores **LinkOn** (Hub-and-Spoke WireGuard®) com suporte nativo a transporte **UDP direto** e **WebSocket (`wstunnel` v10)** em um único executável.
+[![LinkOn Server](https://img.shields.io/badge/LinkOn-Server%20Repo-0079B8.svg?style=flat-square&logo=github&logoColor=white)](https://github.com/liberatti/linkon)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)
+![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-1E293B?style=flat-square&logo=linux&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-0EA5E9?style=flat-square&logo=docker&logoColor=white)
+![Transport](https://img.shields.io/badge/WireGuard-Direct%20%7C%20wstunnel%20v10-7C3AED?style=flat-square&logo=wireguard&logoColor=white)
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%99%A5-EA4AAA?style=flat-square&logo=github)](https://github.com/sponsors/liberatti)
+
+Cliente multiplataforma (**Linux**, **macOS**, **Windows** e **Docker**) para conectar a servidores **[LinkOn](https://github.com/liberatti/linkon)** (WireGuard® Hub-and-Spoke) com suporte nativo a transporte **UDP direto** e **WebSocket (`wstunnel` v10)** em um único executável.
 
 ---
 
-## Recursos
+## Principais Recursos
 
-- **WireGuard® em userspace (`wireguard-go`)** com interface TUN nativa (`/dev/net/tun` no Linux, `utun` no macOS e `wintun` no Windows).
+- **WireGuard® em userspace (`wireguard-go`)** — cria interfaces TUN nativas (`/dev/net/tun` no Linux, `utun` no macOS e `wintun` embutida no Windows) sem dependências externas.
 - **Transporte híbrido em processo único**:
-  - **UDP Direto (`direct`)**: conecta diretamente ao `Endpoint` do arquivo `.conf`.
-  - **WebSocket (`wstunnel` v10)**: ponte nativa WebSocket ↔ UDP em Go puro (`ws://`, `wss://`, TLS padrão do sistema, `path_prefix` configurável, ping/pong keepalive e **reconexão automática com backoff exponencial**).
-- **Systray interativo (`fyne.io/systray`)**:
-  - Ícones embutidos (`go:embed`) por estado: `Desconectado`, `Conectando...`, `Conectado` e `Erro`.
-  - Cabeçalho com estado atual, IP overlay, modo ativo (`UDP` ou `WebSocket`) e tráfego `RX / TX` em tempo real.
-  - Submenu **Perfis** para alternar rapidamente entre perfis importados.
-  - Importação de arquivos `.conf` padrão do WireGuard ou bundles `.json` da API do LinkOn (`GET /api/peer/<id>/config?mode=wstunnel|direct&format=json`).
-  - Abertura rápida de logs, toggle **Iniciar com o sistema** e encerramento limpo (`SIGINT`/`SIGTERM`).
-- **Segurança**: perfis gravados com permissão `0600` no diretório de configuração do usuário; `PrivateKey` e `PresharedKey` nunca são gravados em logs.
+  - **UDP Direto (`direct`)**: conexão WireGuard padrão diretamente ao `Endpoint`.
+  - **WebSocket (`wstunnel` v10)**: túnel WebSocket ↔ UDP nativo sobre `ws://` / `wss://` com TLS do sistema, `path_prefix` configurável, keepalive e **reconexão automática com backoff exponencial**.
+- **Desktop & Bandeja do Sistema (Systray + Web UI local)**:
+  - Ícones de estado (`Desconectado`, `Conectando`, `Conectado`, `Erro`), monitoramento de IP overlay, modo ativo e tráfego `RX / TX` em tempo real.
+  - Gerenciamento de múltiplos perfis com importação de `.conf` padrão do WireGuard ou bundles `.json` exportados pela API do LinkOn (`GET /api/peer/<id>/config?mode=wstunnel|direct&format=json`).
+  - Toggle de inicialização com o sistema e visualização rápida de logs.
+- **CLI & Container Linux**: execução headless em primeiro plano (`linkon-client up`), configuração via variáveis de ambiente (`LINKON_*`) e `HEALTHCHECK` nativo para Docker.
+- **Segurança por padrão**: perfis salvos com permissão `0600`, Web UI restrita a loopback (`127.0.0.1`) e nenhuma exposição de `PrivateKey` ou `PresharedKey` em logs ou respostas da API local.
 
 ---
 
-## Estrutura do Projeto
+## Como Usar
 
-```text
-client/
-├── cmd/linkon-client/       # Entrypoint (Systray padrão + CLI: up, down, status, import, profiles)
-├── internal/
-│   ├── config/              # Parser .conf WireGuard, bundle JSON LinkOn e store de perfis (0600)
-│   ├── transport/           # Transporte UDP direto e ponte nativa wstunnel v10 (backoff exponencial)
-│   ├── tunnel/              # Engine wireguard-go, UAPI, monitoramento RX/TX e handshake
-│   ├── platform/            # Rede, rotas, DNS, privilégios e autostart (_linux, _darwin, _windows)
-│   └── tray/                # Menu Systray, eventos e notificações
-├── assets/icons/            # Ícones SVG, PNG e ICO por estado (go:embed)
-├── Makefile
-└── .goreleaser.yaml
-```
+### 1. Aplicativo Desktop (Bandeja / Interface Local)
+1. Execute `linkon-client` (inicia na bandeja do sistema) ou `linkon-client ui` para abrir a janela diretamente.
+2. Clique em **Importar configuração (`.conf` / `.json`)** e selecione:
+   - Um bundle `.json` obtido do servidor LinkOn (os parâmetros de `wstunnel` são extraídos automaticamente); ou
+   - Um arquivo `.conf` do WireGuard (opcionalmente informando URL `wss://` e `path_prefix`).
+3. Clique em **Conectar**.
 
----
-
-## Dependências de Sistema e Compilação
-
-### Requisitos comuns
-- **Go 1.24+**
-
-### Linux
-`fyne.io/systray` v1.12+ comunica-se via **D-Bus StatusNotifierItem** em Go puro (`CGO_ENABLED=0`). Em desktops GNOME, recomenda-se a extensão *AppIndicator and KStatusNotifierItem Support*. Para ambientes legados ou desenvolvimento GTK/AppIndicator:
-
-```bash
-# Debian / Ubuntu
-sudo apt-get install -y libayatana-appindicator3-dev zenity libnotify-bin iproute2
-
-# Compilar
-make build-linux
-```
-
-### macOS
-Requer Xcode Command Line Tools (`CGO_ENABLED=1` para Cocoa/Systray):
-
-```bash
-xcode-select --install
-make build-darwin
-```
-
-### Windows
-Para embutir `wintun.dll` diretamente no binário único `linkon-client.exe`:
-1. Baixe o binário assinado oficial em https://www.wintun.net/
-2. Copie `wintun.dll` (ou `wintun_amd64.dll` / `wintun_arm64.dll`) para `internal/platform/wintun/`
-3. Compile (pode ser cross-compiled do Linux):
-
-```bash
-make build-windows
-```
-
-### Build local via Docker Compose (Linux + Windows)
-Para compilar todos os binários (`linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64` com `wintun.dll` embutida) sem instalar Go localmente:
-
-```bash
-docker compose up --build
-# ou com versão personalizada:
-VERSION=v1.0.0 docker compose run --rm --build builder
-```
-
-Os binários finais e pacotes compactados (`.tar.gz`, `.zip` e `checksums.txt`) serão gerados em `./dist/bin/` e `./dist/packages/`.
-
----
-
-## Privilégios Administrativos (TUN e Rotas)
-
-Criar interfaces TUN e alterar tabelas de rotas exige privilégios elevados em cada SO:
-
-### Linux (`CAP_NET_ADMIN` — sem precisar rodar como root)
-```bash
-sudo setcap cap_net_admin+ep ./dist/linkon-client
-./dist/linkon-client
-```
-Ou para execução headless via `systemd` (`linkon-client up`), configure `AmbientCapabilities=CAP_NET_ADMIN` na unit do serviço.
-
-### macOS
-Execute com `sudo` (ou instale como `LaunchDaemon` para execução em background):
-```bash
-sudo ./dist/linkon-client
-```
-
-### Windows
-Execute como **Administrador** (UAC) para permitir que o driver `Wintun` crie o adaptador e o `netsh` aplique rotas/DNS.
-
----
-
-## Como Conectar a um Servidor LinkOn
-
-### 1. Importar perfil via Bandeja (Systray)
-1. Inicie `./dist/linkon-client`.
-2. Clique no ícone da bandeja → **Importar configuração (`.conf` / `.json`)...**
-3. Selecione:
-   - Um bundle `.json` obtido de `GET /api/peer/<id>/config?mode=wstunnel&format=json` (o `wstunnel_command` e `path_prefix` são extraídos automaticamente); ou
-   - Um arquivo `.conf` do WireGuard (opcionalmente informe a URL `wss://` e o `path_prefix` na janela de diálogo para ativar o modo WebSocket).
-4. Clique em **Conectar**.
-
-### 2. Uso via CLI (opcional / headless)
+### 2. Uso via CLI
 ```bash
 # Importar perfil em modo UDP direto
-./dist/linkon-client import ./meu-peer.conf
+linkon-client import ./meu-peer.conf
 
 # Importar .conf usando transporte WebSocket (wstunnel)
-./dist/linkon-client import \
+linkon-client import \
   --wstunnel-url wss://app.exemplo.com \
   --path-prefix linkon \
   ./meu-peer-wstunnel.conf
 
 # Importar bundle JSON da API do LinkOn
-./dist/linkon-client import ./peer-config.json
+linkon-client import ./peer-config.json
 
 # Listar perfis importados
-./dist/linkon-client profiles
+linkon-client profiles
 
 # Conectar em primeiro plano (Ctrl+C desconecta e limpa rotas)
-./dist/linkon-client up
+linkon-client up
 
 # Consultar estado e tráfego
-./dist/linkon-client status
+linkon-client status
 
 # Desconectar instância CLI em execução
-./dist/linkon-client down
+linkon-client down
 ```
+
+### 3. Container Linux (Docker Compose)
+Execute o cliente em container configurando a conexão por variáveis de ambiente:
+
+```bash
+cp .env.example .env
+# Edite .env com os dados do peer
+docker compose up -d --build
+```
+
+| Variável | Obrigatória | Descrição |
+| --- | --- | --- |
+| `LINKON_PRIVATE_KEY` | Sim | Chave privada WireGuard (Base64) |
+| `LINKON_ADDRESS` | Sim | IP/CIDR da interface overlay (ex.: `10.100.1.10/32`) |
+| `LINKON_PEER_PUBLIC_KEY` | Sim | Chave pública do servidor LinkOn (Base64) |
+| `LINKON_ALLOWED_IPS` | Sim | Sub-redes roteadas pelo túnel (ex.: `10.100.0.0/16`) |
+| `LINKON_TRANSPORT_MODE` | Não | `direct` (padrão) ou `wstunnel` |
+| `LINKON_PEER_ENDPOINT` | Modo `direct` | Endereço `host:porta` UDP do servidor |
+| `LINKON_WSTUNNEL_URL` | Modo `wstunnel` | URL `ws://` ou `wss://` do servidor wstunnel |
+| `LINKON_WSTUNNEL_PATH_PREFIX` | Não | Prefixo de upgrade HTTP do wstunnel |
+| `LINKON_WSTUNNEL_REMOTE_HOST` / `PORT` | Não | Destino UDP atrás do wstunnel (padrão `127.0.0.1:51820`) |
+| `LINKON_PRESHARED_KEY`, `LINKON_DNS`, `LINKON_MTU`, `LINKON_KEEPALIVE`, `LINKON_PROFILE_NAME` | Não | Parâmetros opcionais do túnel e perfil |
+
+Outros containers podem compartilhar o túnel usando `network_mode: "service:linkon-client"` com `condition: service_healthy`.
 
 ---
 
-## Testes
+## Privilégios de Rede por Sistema Operacional
 
-```bash
-make test
-make vet
-```
+Criar interfaces TUN e aplicar rotas exige permissões elevadas em cada SO:
+
+- **Linux (`CAP_NET_ADMIN`, sem rodar como root)**:
+  ```bash
+  sudo setcap cap_net_admin+ep ./linkon-client
+  ./linkon-client
+  ```
+  Em serviços `systemd` (`linkon-client up`), configure `AmbientCapabilities=CAP_NET_ADMIN`.
+- **macOS**: execute com `sudo ./linkon-client` (ou instale como `LaunchDaemon`).
+- **Windows**: execute como **Administrador** (UAC) para criação do adaptador `Wintun` e configuração de rotas/DNS.
+- **Docker**: conceda `cap_add: [NET_ADMIN]` e mapeie `/dev/net/tun:/dev/net/tun` (já configurados em [docker-compose.yml](docker-compose.yml)).
+
+---
+
+## Desenvolvimento e Compilação
+
+Para arquitetura do código, dependências de build, cross-compile (Linux/macOS/Windows), geração de releases em `./dist/` e testes, consulte [README-DEV.md](README-DEV.md).
