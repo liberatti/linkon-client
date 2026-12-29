@@ -28,3 +28,14 @@ services:
       LINKON_WSTUNNEL_PATH_PREFIX: ${LINKON_WSTUNNEL_PATH_PREFIX:-}
       LINKON_WSTUNNEL_REMOTE_HOST: ${LINKON_WSTUNNEL_REMOTE_HOST:-127.0.0.1}
       LINKON_WSTUNNEL_REMOTE_PORT: ${LINKON_WSTUNNEL_REMOTE_PORT:-51820}
+
+  # Exemplo de serviço exposto aos outros peers da VPN via sidecar de rede.
+  # Compartilha a interface linkon0 do linkon-client (acessível em http://<LINKON_ADDRESS>:80).
+  test-http:
+    image: nginx:alpine
+    restart: unless-stopped
+    network_mode: "service:linkon-client"
+    depends_on:
+      linkon-client:
+        condition: service_healthy
+

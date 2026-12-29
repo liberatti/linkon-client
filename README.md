@@ -84,7 +84,28 @@ docker compose up -d --build
 | `LINKON_WSTUNNEL_REMOTE_HOST` / `PORT` | Não | Destino UDP atrás do wstunnel (padrão `127.0.0.1:51820`) |
 | `LINKON_PRESHARED_KEY`, `LINKON_DNS`, `LINKON_MTU`, `LINKON_KEEPALIVE`, `LINKON_PROFILE_NAME` | Não | Parâmetros opcionais do túnel e perfil |
 
-Outros containers podem compartilhar o túnel usando `network_mode: "service:linkon-client"` com `condition: service_healthy`.
+#### Compartilhando serviços com outros peers (Sidecar de Rede)
+
+Para publicar um serviço Docker (API, painel web, banco de dados, etc.) apenas dentro da VPN LinkOn — sem expor portas no host — conecte o serviço ao namespace de rede do `linkon-client` com `network_mode: "service:linkon-client"`.
+
+O [docker-compose.yml](docker-compose.yml) já inclui o serviço de exemplo `test-http` (`nginx:alpine`):
+
+```yaml
+  test-http:
+    image: nginx:alpine
+    restart: unless-stopped
+    network_mode: "service:linkon-client"
+    depends_on:
+      linkon-client:
+        condition: service_healthy
+```
+
+Como funciona:
+- **Mesma interface de rede (`linkon0`)**: o serviço herda o IP overlay definido em `LINKON_ADDRESS` (ex.: `10.100.1.3`). Outros peers autorizados no mesmo Space acessam diretamente em `http://10.100.1.3:80`.
+- **Inicialização ordenada**: `condition: service_healthy` aguarda o `HEALTHCHECK` (`linkon-client status --check`) confirmar o túnel conectado antes de iniciar o serviço.
+- **Sem `ports:` no sidecar**: para expor apenas na VPN não é necessário publicar portas no host (e o Docker não permite `ports:` em containers com `network_mode: "service:..."`).
+- **Bind em `0.0.0.0`**: configure sua aplicação para escutar em `0.0.0.0:<porta>` (ou no IP overlay), evitando `127.0.0.1`.
+- **Vários serviços no mesmo peer**: múltiplos containers podem usar `network_mode: "service:linkon-client"` simultaneamente, desde que utilizem portas distintas.
 
 ---
 
