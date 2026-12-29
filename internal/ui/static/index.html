@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkOn Connect</title>
+  <style>
+    :root {
+      --navy: #1b2845;
+      --orange: #f37021;
+      --orange-hover: #dc5f14;
+      --green: #16a34a;
+      --green-soft: #dcfce7;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --red: #dc2626;
+      --red-soft: #fee2e2;
+      --bg: #eef2f6;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: #f8fafc;
+      color: var(--text);
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .app {
+      width: 100%;
+      min-height: 100vh;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Compact Navy Header */
+    .header {
+      background: var(--navy);
+      color: #fff;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand-logo {
+      width: 28px; height: 28px; border-radius: 7px;
+      background: var(--orange);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 0.9rem; color: #fff;
+      flex-shrink: 0;
+    }
+    .brand-text { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.01em; }
+    .version-badge {
+      font-size: 0.68rem; font-weight: 600; color: #94a3b8;
+      background: rgba(255,255,255,0.1);
+      padding: 1px 6px; border-radius: 999px;
+      line-height: 1.4;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #64748b; flex-shrink: 0;
+    }
+    .status-dot.connected { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.3); }
+    .status-dot.connecting { background: #f59e0b; animation: pulse 1.2s infinite; }
+    .status-dot.error { background: #ef4444; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .header-actions { display: flex; align-items: center; gap: 4px; }
+    .nav-btn {
+      height: 30px; padding: 0 9px; border-radius: 7px;
+      background: transparent; border: none; color: #cbd5e1;
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 0.78rem; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .nav-btn.active { background: rgba(255,255,255,0.16); color: #fff; }
+    .nav-btn.primary { background: var(--orange); color: #fff; padding: 0 10px; }
+    .nav-btn.primary:hover { background: var(--orange-hover); }
+    .nav-btn svg { width: 14px; height: 14px; }
+
+    .content { padding: 14px 16px; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border: 1px solid transparent; border-radius: 7px;
+      padding: 6px 12px; font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-orange { background: var(--orange); color: #fff; }
+    .btn-orange:hover:not(:disabled) { background: var(--orange-hover); }
+    .btn-outline { background: #fff; border-color: var(--border); color: var(--text); }
+    .btn-outline:hover:not(:disabled) { background: #f1f5f9; }
+    .btn-danger-outline { background: #fff; border-color: #fecaca; color: var(--red); }
+    .btn-danger-outline:hover:not(:disabled) { background: var(--red); color: #fff; }
+    .btn-icon {
+      width: 28px; height: 28px; padding: 0; border-radius: 7px;
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      display: inline-grid; place-items: center; cursor: pointer;
+    }
+    .btn-icon:hover:not(:disabled) { background: #f1f5f9; color: var(--navy); border-color: var(--border); }
+    .btn-icon.danger:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: #fecaca; }
+    .btn-icon:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* Inline Connection Details (shown only when clicking status on a connected profile) */
+    .conn-details {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #bbf7d0;
+    }
+    .conn-details-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 8px;
+    }
+    .conn-duration { font-size: 0.78rem; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px;
+      font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+      white-space: nowrap; flex-shrink: 0;
+      border: none; cursor: pointer;
+      background: var(--green-soft); color: var(--green);
+      transition: filter 0.15s;
+    }
+    .status-chip:hover { filter: brightness(0.95); }
+    .status-chip.connecting { background: var(--amber-soft); color: var(--amber); }
+
+    .chart-box {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px 4px;
+    }
+    .chart-legend {
+      display: flex; justify-content: space-between;
+      font-size: 0.7rem; color: var(--muted); margin-bottom: 2px;
+    }
+    .legend-dot { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+    .legend-dot i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+    .stats-row {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 6px; margin-top: 8px;
+    }
+    .stat-mini {
+      background: #ffffff; border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 8px; min-width: 0;
+    }
+    .stat-label { font-size: 0.62rem; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    .stat-val {
+      font-size: 0.76rem; font-weight: 700; color: var(--navy);
+      margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .error-alert {
+      margin-bottom: 10px; padding: 8px 10px; border-radius: 7px;
+      background: var(--red-soft); color: #991b1b;
+      font-size: 0.76rem; line-height: 1.45;
+      overflow-wrap: anywhere;
+      display: none;
+    }
+
+    /* Profile List */
+    .section-label {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px;
+      display: flex; justify-content: space-between;
+    }
+    .profile-list { display: flex; flex-direction: column; gap: 8px; }
+    .profile-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      transition: border-color 0.15s;
+    }
+    .profile-card-main {
+      display: flex; align-items: center; gap: 11px;
+    }
+    .profile-card:hover { border-color: #cbd5e1; }
+    .profile-card.connected { border-color: var(--green); background: #f0fdf4; }
+
+    .switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; cursor: pointer;
+      background: #cbd5e1; border-radius: 999px; transition: background 0.2s;
+    }
+    .slider::before {
+      content: ""; position: absolute;
+      width: 18px; height: 18px; left: 3px; top: 3px;
+      background: #fff; border-radius: 50%;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 0.2s;
+    }
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+    .switch.connecting .slider { background: var(--amber); }
+    .switch input:disabled + .slider { opacity: 0.6; cursor: not-allowed; }
+
+    .profile-body { flex: 1; min-width: 0; }
+    .profile-title {
+      display: flex; align-items: center; gap: 6px;
+      font-weight: 700; font-size: 0.88rem; color: var(--navy);
+    }
+    .profile-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tag {
+      font-size: 0.64rem; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: #e0f2fe; color: #0369a1; flex-shrink: 0;
+    }
+    .tag.udp { background: #e2e8f0; color: #475569; }
+    .profile-sub {
+      font-size: 0.74rem; color: var(--muted); margin-top: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .profile-actions { display: flex; align-items: center; gap: 2px; }
+
+    .empty-box {
+      text-align: center; padding: 28px 14px;
+      background: var(--surface); border: 2px dashed var(--border);
+      border-radius: 10px; color: var(--muted); font-size: 0.82rem;
+    }
+
+    /* Panels */
+    .panel { display: none; }
+    .panel.active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+    .sub-header {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+    }
+    .sub-title { font-size: 0.92rem; font-weight: 700; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Forms */
+    .form-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px;
+    }
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 0.76rem; font-weight: 600; color: var(--navy); margin-bottom: 4px; }
+    .field input, .field select, .field textarea {
+      width: 100%; background: #fff; color: var(--text);
+      border: 1px solid #cbd5e1; border-radius: 7px;
+      padding: 7px 9px; font-size: 0.82rem; font-family: inherit;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: none; border-color: var(--orange);
+      box-shadow: 0 0 0 3px rgba(243, 112, 33, 0.16);
+    }
+    .field textarea {
+      min-height: 95px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem;
+    }
+    .hint { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+
+    /* Native file picker button */
+    .pick-file-btn {
+      width: 100%;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 11px 14px;
+      border-radius: 9px;
+      border: 1.5px dashed #cbd5e1;
+      background: #f8fafc;
+      color: var(--navy);
+      font-size: 0.84rem; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pick-file-btn:hover:not(:disabled) {
+      border-color: var(--orange);
+      background: #fff7ed;
+      color: var(--orange-hover);
+    }
+    .pick-file-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .pick-file-btn svg { width: 17px; height: 17px; color: var(--orange); flex-shrink: 0; }
+    .picked-file-badge {
+      margin-top: 6px;
+      font-size: 0.75rem; font-weight: 600; color: var(--green);
+      display: none;
+    }
+
+    /* Logs */
+    .log-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
+    .log-console {
+      background: #0f172a; color: #cbd5e1;
+      border-radius: 8px; padding: 10px;
+      flex: 1; min-height: 260px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem; line-height: 1.5;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .log-line.error { color: #fca5a5; }
+    .log-line.warn { color: #fcd34d; }
+    .log-line.info { color: #93c5fd; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+      display: none; align-items: center; justify-content: center; padding: 12px; z-index: 60;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: min(410px, calc(100vw - 24px));
+      max-height: calc(100vh - 24px); overflow-y: auto;
+      background: var(--surface);
+      border-radius: 12px; padding: 16px; box-shadow: 0 18px 36px rgba(0,0,0,0.25);
+    }
+    .modal.modal-sm { max-width: min(340px, calc(100vw - 24px)); }
+    .modal h2 { font-size: 0.96rem; color: var(--navy); margin-bottom: 10px; }
+    .modal-text { font-size: 0.84rem; color: var(--muted); line-height: 1.5; word-break: break-word; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+
+    .toast {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%) translateY(8px);
+      background: var(--navy); color: #fff;
+      border-radius: 7px; padding: 8px 14px; font-size: 0.78rem;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.22);
+      opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 80;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-logo">L</div>
+        <span class="brand-text">LinkOn</span>
+        <span id="appVersion" class="version-badge" style="display:none;"></span>
+        <span id="headerDot" class="status-dot" title="Disconnected"></span>
+      </div>
+      <div class="header-actions">
+        <button class="nav-btn primary" onclick="openImportModal()" title="Import profile" aria-label="Import profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- VIEW: PROFILES -->
+      <div id="viewProfiles" class="panel active">
+        <div id="errorAlert" class="error-alert"></div>
+
+        <div class="section-label">
+          <span>Imported Profiles</span>
+          <span id="profileCount">0</span>
+        </div>
+        <div id="profileList" class="profile-list"></div>
+      </div>
+
+      <!-- VIEW: PROFILE SETTINGS -->
+      <div id="viewSettings" class="panel">
+        <div class="sub-header">
+          <button class="btn btn-outline" onclick="switchView('profiles')">← Back</button>
+          <div id="settingsTitle" class="sub-title">Profile Settings</div>
+        </div>
+        <div class="form-card">
+          <div class="field">
+            <label for="cfgName">Profile Name</label>
+            <input id="cfgName" type="text" placeholder="e.g. office-prod" />
+          </div>
+          <div class="field">
+            <label for="cfgMode">Transport Mode</label>
+            <select id="cfgMode" onchange="toggleWstunnelFields()">
+              <option value="direct">Direct UDP</option>
+              <option id="cfgModeWstunnelOpt" value="wstunnel">WebSocket (wstunnel)</option>
+            </select>
+          </div>
+          <div id="cfgWstunnelGroup">
+            <div class="field">
+              <label for="cfgWsURL">WebSocket URL (wstunnel)</label>
+              <input id="cfgWsURL" type="text" placeholder="wss://vpn.example.com" />
+              <div class="hint">e.g. wss://app.example.com or ws://host:8080</div>
+            </div>
+            <div class="field">
+              <label for="cfgPathPrefix">Path Prefix (optional)</label>
+              <input id="cfgPathPrefix" type="text" placeholder="e.g. linkon" />
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:6px; margin-top:12px;">
+            <button class="btn btn-outline" onclick="switchView('profiles')">Cancel</button>
+            <button id="cfgSaveBtn" class="btn btn-orange" onclick="saveProfileSettings()">Save</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW: LOGS -->
+      <div id="viewLogs" class="panel">
+        <div class="log-toolbar">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <button class="btn btn-outline" onclick="switchView('profiles')">← Back</button>
+            <span class="sub-title">Connection Logs</span>
+          </div>
+          <button class="btn btn-outline" onclick="copyLogs()">Copy</button>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <select id="logProfileSelect" onchange="onLogProfileChange(this.value)"></select>
+        </div>
+        <div id="logBox" class="log-console">No log events recorded for this profile yet.</div>
+        <div id="logPath" class="hint" style="margin-top:6px; word-break:break-all;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Profile Modal -->
+  <div id="importModal" class="modal-backdrop">
+    <div class="modal">
+      <h2>Import Profile (.conf / .json)</h2>
+      <div class="field">
+        <button id="nativePickBtn" type="button" class="pick-file-btn" onclick="pickNativeFile()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Browse system files...</span>
+        </button>
+        <div id="pickedFileName" class="picked-file-badge"></div>
+      </div>
+      <div class="field">
+        <label for="importName">Profile Name (optional)</label>
+        <input id="importName" type="text" placeholder="e.g. office-prod" />
+      </div>
+      <div class="field">
+        <label for="importContent">Or paste configuration content</label>
+        <textarea id="importContent" placeholder="[Interface]&#10;Address = 10.100.1.10/32&#10;..."></textarea>
+      </div>
+      <div class="hint">WebSocket (wstunnel) mode can be adjusted in the profile <strong>Settings</strong> after importing.</div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeImportModal()">Cancel</button>
+        <button id="importSubmitBtn" class="btn btn-orange" onclick="submitImport()">Import</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div id="confirmModal" class="modal-backdrop">
+    <div class="modal modal-sm">
+      <h2>Remove Profile</h2>
+      <p id="confirmMessage" class="modal-text"></p>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeConfirmModal()">Cancel</button>
+        <button id="confirmOkBtn" class="btn btn-danger-outline" onclick="confirmDeleteProfile()">Remove</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let currentStatus = { state: 'disconnected' };
+    let currentProfiles = [];
+    let currentLogLines = [];
+    let logsPaused = false;
+    let selectedFilename = '';
+    let selectedSettingsProfileId = '';
+    let selectedLogProfileId = '';
+    let expandedStatusProfileId = '';
+    let activeView = 'profiles';
+    let busy = false;
+
+    const MAX_POINTS = 24;
+    let rxHistory = new Array(MAX_POINTS).fill(0);
+    let txHistory = new Array(MAX_POINTS).fill(0);
+    let lastRxBytes = 0;
+    let lastTxBytes = 0;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function switchView(view) {
+      activeView = view;
+      ['profiles', 'settings', 'logs'].forEach(v => {
+        const cap = v.charAt(0).toUpperCase() + v.slice(1);
+        document.getElementById('view' + cap).classList.toggle('active', v === view);
+      });
+      if (view === 'logs') {
+        syncLogProfileSelector();
+        refreshLogs();
+      }
+    }
+
+    function openProfileLogs(id) {
+      selectedLogProfileId = id;
+      switchView('logs');
+    }
+
+    function syncLogProfileSelector() {
+      const sel = document.getElementById('logProfileSelect');
+      if (currentProfiles.length === 0) {
+        sel.innerHTML = '<option value="">(No profiles imported)</option>';
+        selectedLogProfileId = '';
+        return;
+      }
+      if (!currentProfiles.some(p => p.id === selectedLogProfileId)) {
+        const preferred =
+          currentProfiles.find(p => p.connected) ||
+          currentProfiles.find(p => p.active) ||
+          currentProfiles[0];
+        selectedLogProfileId = preferred.id;
+      }
+      sel.innerHTML = currentProfiles
+        .map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${escapeHtml(p.overlay_ip || '—')})</option>`)
+        .join('');
+      sel.value = selectedLogProfileId;
+    }
+
+    function onLogProfileChange(id) {
+      selectedLogProfileId = id;
+      refreshLogs();
+    }
+
+    function formatDuration(iso) {
+      if (!iso) return '';
+      const sec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function sparklinePoints(arr) {
+      const maxVal = Math.max(1024, ...rxHistory, ...txHistory);
+      return arr.map((v, i) => {
+        const x = Math.round((i / (MAX_POINTS - 1)) * 360);
+        const y = Math.round(38 - (v / maxVal) * 34);
+        return `${x},${y}`;
+      }).join(' ');
+    }
+
+    function updateSparklineHistory(rx, tx, connected) {
+      if (!connected) {
+        lastRxBytes = 0; lastTxBytes = 0;
+        rxHistory.fill(0); txHistory.fill(0);
+      } else {
+        const dRx = rx >= lastRxBytes ? rx - lastRxBytes : 0;
+        const dTx = tx >= lastTxBytes ? tx - lastTxBytes : 0;
+        lastRxBytes = rx; lastTxBytes = tx;
+        rxHistory.push(dRx); if (rxHistory.length > MAX_POINTS) rxHistory.shift();
+        txHistory.push(dTx); if (txHistory.length > MAX_POINTS) txHistory.shift();
+      }
+    }
+
+    function toggleProfileStatusDetails(profileId) {
+      expandedStatusProfileId = expandedStatusProfileId === profileId ? '' : profileId;
+      renderProfiles();
+    }
+
+    function formatHandshakeAge(iso) {
+      if (!iso) return 'Waiting...';
+      const ts = new Date(iso).getTime();
+      if (!ts || Number.isNaN(ts)) return 'Waiting...';
+      const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (sec < 5) return 'Just now';
+      if (sec < 60) return `${sec}s ago`;
+      const min = Math.floor(sec / 60);
+      return `${min}m ${sec % 60}s ago`;
+    }
+
+    function formatNextRetry(iso) {
+      if (!iso) return '';
+      const ts = new Date(iso).getTime();
+      if (!ts || Number.isNaN(ts)) return '';
+      const sec = Math.max(0, Math.ceil((ts - Date.now()) / 1000));
+      return sec > 0 ? `retrying in ${sec}s` : 'retrying now';
+    }
+
+    function renderStatus() {
+      const st = currentStatus;
+      let cls = st.state || 'disconnected';
+      let label = 'Disconnected';
+      if (st.state === 'connected') {
+        if (!st.handshake_fresh || (st.transport_mode === 'wstunnel' && st.transport_healthy === false)) {
+          cls = 'connecting'; label = 'Reconnecting...';
+        } else {
+          label = 'Connected';
+        }
+      } else if (st.state === 'reconnecting') {
+        cls = 'connecting';
+        label = st.reconnect_attempts > 0 ? `Reconnecting (#${st.reconnect_attempts})` : 'Reconnecting...';
+      } else if (st.state === 'connecting') {
+        label = 'Connecting...';
+      } else if (st.state === 'error') {
+        label = 'Error';
+      }
+
+      if (st.state !== 'connected' && st.state !== 'connecting' && st.state !== 'reconnecting') {
+        expandedStatusProfileId = '';
+      }
+
+      const dot = document.getElementById('headerDot');
+      dot.className = 'status-dot ' + cls;
+      dot.title = label;
+
+      if (st.version) {
+        const verEl = document.getElementById('appVersion');
+        verEl.textContent = st.version;
+        verEl.style.display = 'inline-block';
+      }
+
+      updateSparklineHistory(st.rx_bytes || 0, st.tx_bytes || 0, st.state === 'connected');
+
+      const errEl = document.getElementById('errorAlert');
+      if (st.last_error) {
+        errEl.style.display = 'block';
+        errEl.textContent = st.last_error;
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+
+    function renderProfiles() {
+      document.getElementById('profileCount').textContent = currentProfiles.length;
+      const list = document.getElementById('profileList');
+
+      if (currentProfiles.length === 0) {
+        list.innerHTML = `<div class="empty-box">
+          No profiles imported yet.<br/>
+          Click the import button above to add a <code>.conf</code> or <code>.json</code> file.
+        </div>`;
+        return;
+      }
+
+      const st = currentStatus;
+      const rxPts = sparklinePoints(rxHistory);
+      const txPts = sparklinePoints(txHistory);
+
+      list.innerHTML = currentProfiles.map(p => {
+        const isWS = p.transport_mode === 'wstunnel';
+        const isConn = p.connected && st.state === 'connected';
+        const isConnecting = p.connected && st.state === 'connecting';
+        const isReconnecting = p.connected && st.state === 'reconnecting';
+        const isActiveProfile = isConn || isConnecting || isReconnecting;
+        const isUnhealthyConn = isConn && (!st.handshake_fresh || (st.transport_mode === 'wstunnel' && st.transport_healthy === false));
+        const dest = isWS ? (p.wstunnel_url || 'WebSocket') : (p.endpoint || '—');
+        const showDetails = isActiveProfile && expandedStatusProfileId === p.id;
+
+        let statusChip = '';
+        if (isActiveProfile) {
+          let chipLabel = 'Connected';
+          if (isConnecting) {
+            chipLabel = 'Connecting...';
+          } else if (isReconnecting) {
+            chipLabel = st.reconnect_attempts > 0 ? `Reconnecting (#${st.reconnect_attempts})` : 'Reconnecting...';
+          } else if (isUnhealthyConn) {
+            chipLabel = 'Reconnecting...';
+          }
+          const chipCls = (isConnecting || isReconnecting || isUnhealthyConn) ? 'connecting' : '';
+          const arrow = showDetails ? '▴' : '▾';
+          statusChip = `<button type="button" class="status-chip ${chipCls}" onclick="toggleProfileStatusDetails('${escapeHtml(p.id)}')" title="View connection details">${chipLabel} ${arrow}</button>`;
+        }
+
+        const retryHint = isReconnecting ? formatNextRetry(st.next_retry_at) : '';
+        const durationText = isConn
+          ? `Duration: ${formatDuration(st.connected_since)} • Handshake: ${formatHandshakeAge(st.last_handshake)}`
+          : (isReconnecting
+            ? `Reconnecting${st.reconnect_attempts > 0 ? ' (#' + st.reconnect_attempts + ')' : ''}${retryHint ? ' • ' + retryHint : ''}`
+            : 'Establishing tunnel...');
+
+        const detailsHtml = showDetails ? `
+          <div class="conn-details">
+            <div class="conn-details-top">
+              <span class="conn-duration">${escapeHtml(durationText)}</span>
+              <button type="button" class="btn btn-danger-outline" style="padding:3px 9px; font-size:0.72rem;" ${busy ? 'disabled' : ''} onclick="disconnect()">${(isConnecting || isReconnecting) ? 'Cancel / Disconnect' : 'Disconnect'}</button>
+            </div>
+            <div class="chart-box">
+              <div class="chart-legend">
+                <span class="legend-dot"><i style="background:var(--green)"></i>RX ${escapeHtml(st.rx_formatted || '0 B')}</span>
+                <span class="legend-dot"><i style="background:var(--orange)"></i>TX ${escapeHtml(st.tx_formatted || '0 B')}</span>
+              </div>
+              <svg viewBox="0 0 360 40" width="100%" height="40" preserveAspectRatio="none">
+                <polyline fill="none" stroke="#16a34a" stroke-width="2" points="${rxPts}"/>
+                <polyline fill="none" stroke="#f37021" stroke-width="2" points="${txPts}"/>
+              </svg>
+            </div>
+            <div class="stats-row">
+              <div class="stat-mini">
+                <div class="stat-label">Overlay IP</div>
+                <div class="stat-val">${escapeHtml(st.overlay_ip || p.overlay_ip || '—')}</div>
+              </div>
+              <div class="stat-mini">
+                <div class="stat-label">Mode</div>
+                <div class="stat-val">${st.transport_mode === 'wstunnel' ? 'WebSocket' : 'UDP'}</div>
+              </div>
+              <div class="stat-mini">
+                <div class="stat-label">Handshake</div>
+                <div class="stat-val">${escapeHtml(formatHandshakeAge(st.last_handshake))}</div>
+              </div>
+            </div>
+          </div>` : '';
+
+        return `<div class="profile-card ${isConn ? 'connected' : ''}">
+          <div class="profile-card-main">
+            <label class="switch ${(isConnecting || isReconnecting) ? 'connecting' : ''}" title="${isActiveProfile ? 'Disconnect' : 'Connect'}">
+              <input type="checkbox" ${isActiveProfile ? 'checked' : ''} ${busy ? 'disabled' : ''}
+                onchange="toggleProfileSwitch('${escapeHtml(p.id)}', this.checked)" />
+              <span class="slider"></span>
+            </label>
+            <div class="profile-body">
+              <div class="profile-title">
+                <span class="profile-name-text">${escapeHtml(p.name)}</span>
+                <span class="tag ${isWS ? '' : 'udp'}">${isWS ? 'WS' : 'UDP'}</span>
+                ${statusChip}
+              </div>
+              <div class="profile-sub">${escapeHtml(p.overlay_ip || '—')} • ${escapeHtml(dest)}</div>
+            </div>
+            <div class="profile-actions">
+              <button class="btn-icon" title="Profile logs" onclick="openProfileLogs('${escapeHtml(p.id)}')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              </button>
+              <button class="btn-icon" ${isActiveProfile ? 'disabled' : ''} title="${isActiveProfile ? 'Disconnect before editing' : 'Settings'}" onclick="openProfileSettings('${escapeHtml(p.id)}')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+              <button class="btn-icon danger" ${isActiveProfile ? 'disabled' : ''} title="${isActiveProfile ? 'Disconnect before removing' : 'Remove'}" onclick="deleteProfile('${escapeHtml(p.id)}', '${escapeHtml(p.name)}')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              </button>
+            </div>
+          </div>
+          ${detailsHtml}
+        </div>`;
+      }).join('');
+    }
+
+    async function toggleProfileSwitch(profileId, checked) {
+      if (checked) await connectProfile(profileId);
+      else await disconnect();
+    }
+
+    async function connectProfile(profileId) {
+      busy = true; renderStatus(); renderProfiles();
+      try {
+        const res = await fetch('/api/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_id: profileId || '' }),
+        });
+        const data = await res.json();
+        if (!res.ok) showToast('Error: ' + (data.error || res.statusText));
+        else showToast('Connecting tunnel...');
+      } catch (err) {
+        showToast('Error: ' + err.message);
+      } finally {
+        busy = false;
+        await refreshAll();
+      }
+    }
+
+    async function disconnect() {
+      busy = true; renderStatus(); renderProfiles();
+      try {
+        const res = await fetch('/api/disconnect', { method: 'POST' });
+        if (!res.ok) {
+          const data = await res.json();
+          showToast('Error: ' + (data.error || res.statusText));
+        } else {
+          showToast('Tunnel disconnected.');
+        }
+      } finally {
+        busy = false;
+        await refreshAll();
+      }
+    }
+
+    function openProfileSettings(id) {
+      const p = currentProfiles.find(item => item.id === id);
+      if (!p) return;
+      selectedSettingsProfileId = id;
+      const wsAllowed = p.wstunnel_enabled !== false;
+      const wsOpt = document.getElementById('cfgModeWstunnelOpt');
+      wsOpt.hidden = !wsAllowed;
+      wsOpt.disabled = !wsAllowed;
+
+      document.getElementById('settingsTitle').textContent = p.name;
+      document.getElementById('cfgName').value = p.name || '';
+      document.getElementById('cfgMode').value = wsAllowed ? (p.transport_mode || 'direct') : 'direct';
+      document.getElementById('cfgWsURL').value = p.wstunnel_url || '';
+      document.getElementById('cfgPathPrefix').value = p.path_prefix || '';
+      toggleWstunnelFields();
+      switchView('settings');
+    }
+
+    function toggleWstunnelFields() {
+      const wsOpt = document.getElementById('cfgModeWstunnelOpt');
+      const isWS = !wsOpt.hidden && document.getElementById('cfgMode').value === 'wstunnel';
+      document.getElementById('cfgWstunnelGroup').style.display = isWS ? 'block' : 'none';
+    }
+
+    async function saveProfileSettings() {
+      if (!selectedSettingsProfileId) return;
+      const btn = document.getElementById('cfgSaveBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(selectedSettingsProfileId)}/settings`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('cfgName').value.trim(),
+            transport_mode: document.getElementById('cfgMode').value,
+            wstunnel_url: document.getElementById('cfgWsURL').value.trim(),
+            path_prefix: document.getElementById('cfgPathPrefix').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast('Error: ' + (data.error || res.statusText));
+          return;
+        }
+        showToast('Settings saved!');
+        await refreshAll();
+        switchView('profiles');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    let pendingDeleteId = '';
+    let pendingDeleteName = '';
+
+    function deleteProfile(id, name) {
+      pendingDeleteId = id;
+      pendingDeleteName = name;
+      document.getElementById('confirmMessage').textContent = `Are you sure you want to remove profile "${name}"?`;
+      document.getElementById('confirmModal').classList.add('open');
+    }
+
+    function closeConfirmModal() {
+      pendingDeleteId = '';
+      pendingDeleteName = '';
+      document.getElementById('confirmModal').classList.remove('open');
+    }
+
+    async function confirmDeleteProfile() {
+      if (!pendingDeleteId) return;
+      const id = pendingDeleteId;
+      const name = pendingDeleteName;
+      const btn = document.getElementById('confirmOkBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (res.ok) {
+          closeConfirmModal();
+          showToast(`Profile "${name}" removed.`);
+          await refreshAll();
+        } else {
+          const data = await res.json();
+          closeConfirmModal();
+          showToast('Error: ' + (data.error || res.statusText));
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function logLineClass(line) {
+      if (line.includes('level=ERROR')) return 'log-line error';
+      if (line.includes('level=WARN')) return 'log-line warn';
+      if (line.includes('level=INFO')) return 'log-line info';
+      return 'log-line';
+    }
+
+    function renderLogs(lines, path) {
+      const box = document.getElementById('logBox');
+      const atBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 32;
+      currentLogLines = lines || [];
+      if (path) document.getElementById('logPath').textContent = path;
+      if (currentLogLines.length === 0) {
+        box.textContent = 'No log events recorded for this profile yet.';
+        return;
+      }
+      box.innerHTML = currentLogLines
+        .map(line => `<div class="${logLineClass(line)}">${escapeHtml(line)}</div>`)
+        .join('');
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    }
+
+    async function copyLogs() {
+      if (!currentLogLines.length) return showToast('No logs to copy.');
+      try {
+        await navigator.clipboard.writeText(currentLogLines.join('\n'));
+        showToast('Logs copied!');
+      } catch {
+        showToast('Failed to copy logs.');
+      }
+    }
+
+    async function refreshLogs() {
+      try {
+        const q = selectedLogProfileId ? `&profile_id=${encodeURIComponent(selectedLogProfileId)}` : '';
+        const res = await fetch('/api/logs?lines=250' + q);
+        if (res.ok) {
+          const data = await res.json();
+          renderLogs(data.lines || [], data.path || '');
+        }
+      } catch {}
+    }
+
+    function openImportModal() {
+      selectedFilename = '';
+      const badge = document.getElementById('pickedFileName');
+      badge.textContent = '';
+      badge.style.display = 'none';
+      document.getElementById('importName').value = '';
+      document.getElementById('importContent').value = '';
+      document.getElementById('importModal').classList.add('open');
+    }
+    function closeImportModal() {
+      document.getElementById('importModal').classList.remove('open');
+    }
+
+    async function pickNativeFile() {
+      const btn = document.getElementById('nativePickBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/profiles/pick-file', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          if (data.error && !data.error.toLowerCase().includes('cancel')) {
+            showToast('Failed to select file: ' + data.error);
+          }
+          return;
+        }
+        selectedFilename = data.filename || '';
+        const badge = document.getElementById('pickedFileName');
+        badge.textContent = 'Selected file: ' + selectedFilename;
+        badge.style.display = 'block';
+        document.getElementById('importContent').value = data.content || '';
+      } catch (err) {
+        showToast('Failed to open file picker: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function submitImport() {
+      const content = document.getElementById('importContent').value.trim();
+      if (!content) return showToast('Select a file or paste a configuration.');
+      const btn = document.getElementById('importSubmitBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/profiles/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: selectedFilename,
+            content,
+            name: document.getElementById('importName').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) return showToast('Error: ' + (data.error || res.statusText));
+        closeImportModal();
+        showToast(`Profile "${data.name}" imported!`);
+        await refreshAll();
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function refreshAll() {
+      try {
+        const [stRes, prRes] = await Promise.all([fetch('/api/status'), fetch('/api/profiles')]);
+        if (stRes.ok) currentStatus = await stRes.json();
+        if (prRes.ok) {
+          const data = await prRes.json();
+          currentProfiles = data.profiles || [];
+        }
+        renderStatus();
+        renderProfiles();
+        if (activeView === 'logs') {
+          syncLogProfileSelector();
+          await refreshLogs();
+        }
+      } catch {}
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 2000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,314 @@
+name: CI / main
+
+on:
+  pull_request:
+    branches:
+      - "main"
+    types:
+      - closed
+
+permissions:
+  contents: read
+
+jobs:
+  checkout:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
+      branch: ${{ steps.get_version.outputs.branch }}
+      milestone_version: ${{ steps.get_version.outputs.milestone_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version from branch name
+        id: get_version
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          BRANCH_NAME="$HEAD_REF"
+          if [[ "$BRANCH_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(rc|fix)$ ]]; then
+            MILESTONE_VERSION="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            RELEASE_TYPE="${BASH_REMATCH[4]}"
+            if [[ "$RELEASE_TYPE" == "fix" ]]; then
+              VERSION="$MILESTONE_VERSION-hotfix-$(date +%Y%m%d%H%M%S)"
+            else
+              VERSION="$MILESTONE_VERSION"
+            fi
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "branch=$BRANCH_NAME" >> $GITHUB_OUTPUT
+            echo "milestone_version=$MILESTONE_VERSION" >> $GITHUB_OUTPUT
+          else
+            echo "Branch must match vMAJOR.MINOR.PATCH-rc or vMAJOR.MINOR.PATCH-fix; got: $BRANCH_NAME"
+            exit 1
+          fi
+
+  build-binaries:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    needs: checkout
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ""
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            ext: ""
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+            archive: zip
+            wintun_arch: amd64
+          - goos: windows
+            goarch: arm64
+            ext: ".exe"
+            archive: zip
+            wintun_arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download Wintun DLL for Windows embed
+        if: matrix.goos == 'windows'
+        run: |
+          WINTUN_VERSION="0.14.1"
+          curl -fsSL "https://www.wintun.net/builds/wintun-${WINTUN_VERSION}.zip" -o /tmp/wintun.zip
+          unzip -q /tmp/wintun.zip -d /tmp/wintun
+          cp "/tmp/wintun/wintun/bin/${{ matrix.wintun_arch }}/wintun.dll" \
+            "internal/platform/wintun/wintun_${{ matrix.goarch }}.dll"
+
+      - name: Build binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ needs.checkout.outputs.version }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p dist/bin dist/packages
+          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${SHORT_SHA:0:7}"
+          if [ "${GOOS}" = "windows" ]; then
+            LDFLAGS="${LDFLAGS} -H=windowsgui"
+          fi
+          BIN_NAME="linkon-client${{ matrix.ext }}"
+          go build -ldflags "${LDFLAGS}" -o "dist/bin/${BIN_NAME}" ./cmd/linkon-client
+
+          ARCHIVE_BASE="linkon-client-${VERSION}-${GOOS}-${GOARCH}"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd dist/bin && zip -q "../packages/${ARCHIVE_BASE}.zip" "${BIN_NAME}")
+          else
+            tar -czf "dist/packages/${ARCHIVE_BASE}.tar.gz" -C dist/bin "${BIN_NAME}"
+          fi
+
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/packages/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-tag:
+    needs: [checkout, build-binaries]
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download release packages
+        uses: actions/download-artifact@v4
+        with:
+          path: ./dist/release
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        working-directory: ./dist/release
+        run: |
+          sha256sum * > checksums.txt
+          cat checksums.txt
+
+      - name: Generate release notes from milestone
+        id: release_notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.checkout.outputs.version }}
+          MILESTONE_VERSION: ${{ needs.checkout.outputs.milestone_version }}
+        run: |
+          mkdir -p ./dist
+          gh api --paginate --slurp \
+            "repos/$GH_REPO/milestones?state=all&per_page=100" \
+            > "$RUNNER_TEMP/milestones.json"
+
+          MILESTONE=$(jq -cer --arg version "$MILESTONE_VERSION" '
+            [
+              .[][] |
+              select(
+                .title == $version or
+                (.title | startswith($version + " ")) or
+                (.title | startswith($version + "-")) or
+                (.title | startswith($version + ":"))
+              )
+            ] as $matches |
+            if ($matches | length) == 0 then
+              error("No milestone found for release version " + $version)
+            elif ($matches | length) > 1 then
+              error("More than one milestone matches release version " + $version)
+            else
+              $matches[0]
+            end
+          ' "$RUNNER_TEMP/milestones.json")
+          MILESTONE_NUMBER=$(jq -r '.number' <<< "$MILESTONE")
+          MILESTONE_TITLE=$(jq -r '.title' <<< "$MILESTONE")
+
+          gh api --paginate --slurp \
+            "repos/$GH_REPO/issues?milestone=$MILESTONE_NUMBER&state=closed&per_page=100" \
+            > "$RUNNER_TEMP/release-issues-pages.json"
+          jq -cer '
+            [.[][] | select(.pull_request == null)]
+            | map({
+                number,
+                title,
+                url: .html_url,
+                body
+              })
+          ' "$RUNNER_TEMP/release-issues-pages.json" \
+            > "$RUNNER_TEMP/release-issues.json"
+          gh pr list \
+            --repo "$GH_REPO" \
+            --search "milestone:\"$MILESTONE_TITLE\" is:merged" \
+            --limit 1000 \
+            --json number,title,url,body \
+            > "$RUNNER_TEMP/release-pull-requests.json"
+
+          : > "$RUNNER_TEMP/release-pull-requests-with-commits.json"
+          jq -c '.[]' "$RUNNER_TEMP/release-pull-requests.json" |
+          while IFS= read -r pull_request; do
+            PR_NUMBER=$(jq -r '.number' <<< "$pull_request")
+            gh api --paginate --slurp \
+              "repos/$GH_REPO/pulls/$PR_NUMBER/commits?per_page=100" \
+              > "$RUNNER_TEMP/pull-request-$PR_NUMBER-commits.json"
+
+            jq -cn \
+              --argjson pr "$pull_request" \
+              --slurpfile pages "$RUNNER_TEMP/pull-request-$PR_NUMBER-commits.json" '
+                $pr + {
+                  commits: [
+                    $pages[0][][] |
+                    {
+                      sha,
+                      short_sha: (.sha[0:7]),
+                      title: ((.commit.message // "") | split("\n")[0]),
+                      url: .html_url
+                    }
+                  ]
+                }
+              ' >> "$RUNNER_TEMP/release-pull-requests-with-commits.json"
+          done
+          jq -s '.' "$RUNNER_TEMP/release-pull-requests-with-commits.json" \
+            > "$RUNNER_TEMP/release-pull-requests-detailed.json"
+
+          jq -nr \
+            --arg version "$RELEASE_VERSION" \
+            --slurpfile issues "$RUNNER_TEMP/release-issues.json" \
+            --slurpfile prs "$RUNNER_TEMP/release-pull-requests-detailed.json" '
+              def render_items($items; $empty_message):
+                if ($items | length) == 0 then
+                  $empty_message
+                else
+                  $items
+                  | sort_by(.number)
+                  | map(
+                      "### [#\(.number) \(.title)](\(.url))\n\n" +
+                      ((.body // "") |
+                        if length > 0 then . else "_No description provided._" end)
+                    )
+                  | join("\n\n")
+                end;
+
+              def render_pr_commits($prs):
+                if ($prs | length) == 0 then
+                  "_No merged pull requests assigned to this milestone._"
+                else
+                  $prs
+                  | sort_by(.number)
+                  | map(
+                      "### [#\(.number) \(.title)](\(.url))\n\n" +
+                      (
+                        if (.commits | length) == 0 then
+                          "_No source commits found._"
+                        else
+                          (.commits
+                            | map("- [`\(.short_sha)`](\(.url)) \(.title)")
+                            | join("\n"))
+                        end
+                      )
+                    )
+                  | join("\n\n")
+                end;
+
+              "# Release \($version)\n\n" +
+              "## Merged pull requests\n\n" +
+              render_items($prs[0]; "_No merged pull requests assigned to this milestone._") +
+              "\n\n" +
+              "## Commits from merge request sources\n\n" +
+              render_pr_commits($prs[0]) +
+              "\n\n## Closed issues\n\n" +
+              render_items($issues[0]; "_No closed issues assigned to this milestone._")
+            ' > ./dist/release-notes.md
+
+          echo "milestone_number=$MILESTONE_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push tag
+        env:
+          VERSION: ${{ needs.checkout.outputs.version }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$VERSION"
+          git push origin "$VERSION"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.checkout.outputs.version }}
+        run: |
+          gh release create "$VERSION" ./dist/release/* \
+            --title "$VERSION" \
+            --notes-file ./dist/release-notes.md
+
+      - name: Delete source branch
+        env:
+          BRANCH: ${{ needs.checkout.outputs.branch }}
+        run: |
+          git push origin --delete "$BRANCH"
+
+      - name: Close Milestone
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          MILESTONE_NUMBER: ${{ steps.release_notes.outputs.milestone_number }}
+        run: |
+          gh api -X PATCH "repos/$GH_REPO/milestones/$MILESTONE_NUMBER" -f state=closed
