@@ -148,9 +148,17 @@ func (a *App) onTunnelChange(stats tunnel.Stats) {
 		systray.SetIcon(icons.ForState(icons.StateConnecting))
 		systray.SetTooltip(fmt.Sprintf("LinkOn Client — Connecting (%s)...", stats.ProfileName))
 
+	case tunnel.StateReconnecting:
+		systray.SetIcon(icons.ForState(icons.StateConnecting))
+		if stats.ReconnectAttempts > 0 {
+			systray.SetTooltip(fmt.Sprintf("LinkOn Client — Reconnecting (%s, attempt #%d)...", stats.ProfileName, stats.ReconnectAttempts))
+		} else {
+			systray.SetTooltip(fmt.Sprintf("LinkOn Client — Reconnecting (%s)...", stats.ProfileName))
+		}
+
 	case tunnel.StateConnected:
 		iconState := icons.StateConnected
-		if stats.TransportMode == config.TransportWstunnel && !stats.TransportHealthy {
+		if !stats.HandshakeFresh || (stats.TransportMode == config.TransportWstunnel && !stats.TransportHealthy) {
 			iconState = icons.StateConnecting
 		}
 		systray.SetIcon(icons.ForState(iconState))

@@ -182,7 +182,7 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 			TransportMode:   p.EffectiveMode(),
 			WstunnelEnabled: p.SupportsWstunnel(),
 			Active:          p.ID == activeID,
-			Connected:       (st.State == tunnel.StateConnected || st.State == tunnel.StateConnecting) && st.ProfileID == p.ID,
+			Connected:       (st.State == tunnel.StateConnected || st.State == tunnel.StateConnecting || st.State == tunnel.StateReconnecting) && st.ProfileID == p.ID,
 			UpdatedAt:       p.UpdatedAt,
 		}
 		if wg, err := p.ParseWG(); err == nil {
@@ -288,7 +288,7 @@ type profileSettingsRequest struct {
 
 func (s *Server) isProfileInUse(profileID string) bool {
 	st := s.engine.Stats()
-	return (st.State == tunnel.StateConnected || st.State == tunnel.StateConnecting) && st.ProfileID == profileID
+	return (st.State == tunnel.StateConnected || st.State == tunnel.StateConnecting || st.State == tunnel.StateReconnecting) && st.ProfileID == profileID
 }
 
 func (s *Server) handleUpdateProfileSettings(w http.ResponseWriter, r *http.Request) {

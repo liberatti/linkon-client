@@ -565,23 +565,45 @@
       renderProfiles();
     }
 
+    function formatHandshakeAge(iso) {
+      if (!iso) return 'Waiting...';
+      const ts = new Date(iso).getTime();
+      if (!ts || Number.isNaN(ts)) return 'Waiting...';
+      const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (sec < 5) return 'Just now';
+      if (sec < 60) return `${sec}s ago`;
+      const min = Math.floor(sec / 60);
+      return `${min}m ${sec % 60}s ago`;
+    }
+
+    function formatNextRetry(iso) {
+      if (!iso) return '';
+      const ts = new Date(iso).getTime();
+      if (!ts || Number.isNaN(ts)) return '';
+      const sec = Math.max(0, Math.ceil((ts - Date.now()) / 1000));
+      return sec > 0 ? `retrying in ${sec}s` : 'retrying now';
+    }
+
     function renderStatus() {
       const st = currentStatus;
       let cls = st.state || 'disconnected';
       let label = 'Disconnected';
       if (st.state === 'connected') {
-        if (st.transport_mode === 'wstunnel' && st.transport_healthy === false) {
-          cls = 'connecting'; label = 'Reconnecting WS';
+        if (!st.handshake_fresh || (st.transport_mode === 'wstunnel' && st.transport_healthy === false)) {
+          cls = 'connecting'; label = 'Reconnecting...';
         } else {
           label = 'Connected';
         }
+      } else if (st.state === 'reconnecting') {
+        cls = 'connecting';
+        label = st.reconnect_attempts > 0 ? `Reconnecting (#${st.reconnect_attempts})` : 'Reconnecting...';
       } else if (st.state === 'connecting') {
         label = 'Connecting...';
       } else if (st.state === 'error') {
         label = 'Error';
       }
 
-      if (st.state !== 'connected' && st.state !== 'connecting') {
+      if (st.state !== 'connected' && st.state !== 'connecting' && st.state !== 'reconnecting') {
         expandedStatusProfileId = '';
       }
 
@@ -626,24 +648,39 @@
         const isWS = p.transport_mode === 'wstunnel';
         const isConn = p.connected && st.state === 'connected';
         const isConnecting = p.connected && st.state === 'connecting';
-        const isActiveProfile = isConn || isConnecting;
-        const isReconnectingWS = isConn && st.transport_mode === 'wstunnel' && st.transport_healthy === false;
+        const isReconnecting = p.connected && st.state === 'reconnecting';
+        const isActiveProfile = isConn || isConnecting || isReconnecting;
+        const isUnhealthyConn = isConn && (!st.handshake_fresh || (st.transport_mode === 'wstunnel' && st.transport_healthy === false));
         const dest = isWS ? (p.wstunnel_url || 'WebSocket') : (p.endpoint || '—');
         const showDetails = isActiveProfile && expandedStatusProfileId === p.id;
 
         let statusChip = '';
         if (isActiveProfile) {
-          const chipLabel = isConnecting ? 'Connecting...' : (isReconnectingWS ? 'Reconnecting WS' : 'Connected');
-          const chipCls = (isConnecting || isReconnectingWS) ? 'connecting' : '';
+          let chipLabel = 'Connected';
+          if (isConnecting) {
+            chipLabel = 'Connecting...';
+          } else if (isReconnecting) {
+            chipLabel = st.reconnect_attempts > 0 ? `Reconnecting (#${st.reconnect_attempts})` : 'Reconnecting...';
+          } else if (isUnhealthyConn) {
+            chipLabel = 'Reconnecting...';
+          }
+          const chipCls = (isConnecting || isReconnecting || isUnhealthyConn) ? 'connecting' : '';
           const arrow = showDetails ? '▴' : '▾';
           statusChip = `<button type="button" class="status-chip ${chipCls}" onclick="toggleProfileStatusDetails('${escapeHtml(p.id)}')" title="View connection details">${chipLabel} ${arrow}</button>`;
         }
 
+        const retryHint = isReconnecting ? formatNextRetry(st.next_retry_at) : '';
+        const durationText = isConn
+          ? `Duration: ${formatDuration(st.connected_since)} • Handshake: ${formatHandshakeAge(st.last_handshake)}`
+          : (isReconnecting
+            ? `Reconnecting${st.reconnect_attempts > 0 ? ' (#' + st.reconnect_attempts + ')' : ''}${retryHint ? ' • ' + retryHint : ''}`
+            : 'Establishing tunnel...');
+
         const detailsHtml = showDetails ? `
           <div class="conn-details">
             <div class="conn-details-top">
-              <span class="conn-duration">${isConn ? 'Duration: ' + formatDuration(st.connected_since) : 'Establishing tunnel...'}</span>
-              <button type="button" class="btn btn-danger-outline" style="padding:3px 9px; font-size:0.72rem;" ${busy ? 'disabled' : ''} onclick="disconnect()">${isConnecting ? 'Cancel / Disconnect' : 'Disconnect'}</button>
+              <span class="conn-duration">${escapeHtml(durationText)}</span>
+              <button type="button" class="btn btn-danger-outline" style="padding:3px 9px; font-size:0.72rem;" ${busy ? 'disabled' : ''} onclick="disconnect()">${(isConnecting || isReconnecting) ? 'Cancel / Disconnect' : 'Disconnect'}</button>
             </div>
             <div class="chart-box">
               <div class="chart-legend">
@@ -665,15 +702,15 @@
                 <div class="stat-val">${st.transport_mode === 'wstunnel' ? 'WebSocket' : 'UDP'}</div>
               </div>
               <div class="stat-mini">
-                <div class="stat-label">Interface</div>
-                <div class="stat-val">${escapeHtml(st.interface_name || '—')}</div>
+                <div class="stat-label">Handshake</div>
+                <div class="stat-val">${escapeHtml(formatHandshakeAge(st.last_handshake))}</div>
               </div>
             </div>
           </div>` : '';
 
         return `<div class="profile-card ${isConn ? 'connected' : ''}">
           <div class="profile-card-main">
-            <label class="switch ${isConnecting ? 'connecting' : ''}" title="${isActiveProfile ? 'Disconnect' : 'Connect'}">
+            <label class="switch ${(isConnecting || isReconnecting) ? 'connecting' : ''}" title="${isActiveProfile ? 'Disconnect' : 'Connect'}">
               <input type="checkbox" ${isActiveProfile ? 'checked' : ''} ${busy ? 'disabled' : ''}
                 onchange="toggleProfileSwitch('${escapeHtml(p.id)}', this.checked)" />
               <span class="slider"></span>

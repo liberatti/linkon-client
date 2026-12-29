@@ -48,3 +48,21 @@ func TestFormatBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestIsHandshakeFresh(t *testing.T) {
+	now := time.Now()
+	maxAge := 180 * time.Second
+
+	if tunnel.IsHandshakeFresh(time.Time{}, now, maxAge) {
+		t.Errorf("zero handshake must not be fresh")
+	}
+	if !tunnel.IsHandshakeFresh(now.Add(-30*time.Second), now, maxAge) {
+		t.Errorf("30s old handshake should be fresh")
+	}
+	if !tunnel.IsHandshakeFresh(now.Add(-180*time.Second), now, maxAge) {
+		t.Errorf("exactly 180s old handshake should still be fresh")
+	}
+	if tunnel.IsHandshakeFresh(now.Add(-181*time.Second), now, maxAge) {
+		t.Errorf("181s old handshake should be stale")
+	}
+}
